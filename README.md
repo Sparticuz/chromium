@@ -14,13 +14,12 @@ A headless Chromium binary for AWS Lambda and other serverless platforms, ready 
 <table width="100%">
   <thead>
     <tr>
-      <th width="40%">Corporate Sponsors</th>
-      <th>&nbsp</th>
+      <th colspan="2" style="text-align: center">Sponsors</th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td>
+      <td width="50%">
         <a href="https://byteful.com/?utm_source=github&amp;utm_medium=github-sponsor&amp;utm_campaign=chromium_github_sponsorship">
           <img src="https://raw.githubusercontent.com/sparticuz/sparticuz/master/sponsors/byteful/chromium_Byteful_Normal.png" alt="Byteful" />
         </a>
