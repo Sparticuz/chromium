@@ -7,7 +7,31 @@
 [![GitHub Downloads](https://img.shields.io/github/downloads/Sparticuz/chromium/total?style=for-the-badge)](https://github.com/Sparticuz/chromium/releases)
 [![GitHub Sponsors](https://img.shields.io/github/sponsors/Sparticuz?style=for-the-badge)](https://github.com/sponsors/Sparticuz)
 
-## Chromium for Serverless Platforms
+## Headless Chromium for serverless. No server, no head, still a browser.
+
+A headless Chromium binary for AWS Lambda and other serverless platforms, ready to use with Puppeteer or Playwright.
+
+<table width="100%">
+  <thead>
+    <tr>
+      <th width="40%">Corporate Sponsors</th>
+      <th>&nbsp</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>
+        <a href="https://byteful.com/?utm_source=github&amp;utm_medium=github-sponsor&amp;utm_campaign=chromium_github_sponsorship">
+          <img src="https://raw.githubusercontent.com/sparticuz/sparticuz/master/sponsors/byteful/chromium_Byteful_Normal.png" alt="Byteful" />
+        </a>
+      </td>
+      <td><a href="https://byteful.com/?utm_source=github&amp;utm_medium=github-sponsor&amp;utm_campaign=chromium_github_sponsorship">Byteful</a> supplies ethical residential, mobile, ISP, and datacenter proxies, plus scraping and AI automation tools.<br />Use code <strong>CHROMIUM10</strong>: 10% off residential proxies.</td>
+    </tr>
+    <!-- Add each sponsor as a row with a linked logo and a description. -->
+  </tbody>
+</table>
+
+## About
 
 [sparticuz/chrome-aws-lambda](https://github.com/sparticuz/chrome-aws-lambda) was originally forked from [alixaxel/chrome-aws-lambda#264](https://github.com/alixaxel/chrome-aws-lambda/pull/264).
 
