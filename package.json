@@ -49,21 +49,21 @@
     "update": "node ./tools/update-browser-revision.mjs"
   },
   "dependencies": {
-    "modern-tar": "^0.8.6"
+    "modern-tar": "^0.8.7"
   },
   "devDependencies": {
     "@sparticuz/eslint-config": "^11.8.0",
     "@tsconfig/node24": "^24.0.6",
     "@tsconfig/strictest": "^2.0.9",
-    "@types/node": "^22.20.5",
-    "@vitest/coverage-v8": "^5.1.1",
+    "@types/node": "^22.20.7",
+    "@vitest/coverage-v8": "^5.1.2",
     "clean-modules": "^4.0.0",
-    "eslint": "^10.15.0",
+    "eslint": "^10.16.0",
     "prettier": "^3.10.1",
-    "puppeteer-core": "^25.18.1",
+    "puppeteer-core": "^26.0.0",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.73.0",
-    "vitest": "^5.1.1"
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^22.17.0 || ^24.0.0 || >=26.0.0"
