@@ -1,8 +1,8 @@
-service: sls-with-layer
+service: sls-with-preexisting-layer
 
 provider:
   name: aws
-  runtime: nodejs18.x
+  runtime: nodejs24.x
   stage: dev
   region: us-east-1
   timeout: 300
@@ -11,4 +11,4 @@ functions:
   chromium-test:
     handler: index.handler
     layers:
-      - arn:aws:lambda:us-east-1:************:layer:chromium:*
+      - ${env:CHROMIUM_LAYER_ARN}

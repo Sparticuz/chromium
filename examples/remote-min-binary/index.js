@@ -1,16 +1,17 @@
-const puppeteer = require("puppeteer-core");
-const chromium = require("@sparticuz/chromium-min");
+import puppeteer from "puppeteer-core";
+import chromium from "@sparticuz/chromium-min";
 
 const handler = async () => {
   try {
     const browser = await puppeteer.launch({
-      args: chromium.args,
-      defaultViewport: chromium.defaultViewport,
+      args: await puppeteer.defaultArgs({
+        args: chromium.args,
+        headless: "shell",
+      }),
       executablePath: await chromium.executablePath(
-        "https://github.com/Sparticuz/chromium/releases/download/v110.0.1/chromium-v110.0.1-pack.tar",
+        "https://github.com/Sparticuz/chromium/releases/download/v158.0.0/chromium-v158.0.0-pack.x64.tar",
       ),
-      headless: chromium.headless,
-      ignoreHTTPSErrors: true,
+      headless: "shell",
     });
 
     const page = await browser.newPage();

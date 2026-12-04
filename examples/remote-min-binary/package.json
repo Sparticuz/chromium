@@ -6,12 +6,13 @@
   "author": {
     "name": "Kyle McNally"
   },
+  "type": "module",
   "main": "index.js",
   "scripts": {
     "test": "node index.js"
   },
   "dependencies": {
-    "@sparticuz/chromium-min": "110.0.1",
-    "puppeteer-core": "19.6.3"
+    "@sparticuz/chromium-min": "158.0.0",
+    "puppeteer-core": "26.0.0"
   }
 }

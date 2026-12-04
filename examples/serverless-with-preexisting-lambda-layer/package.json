@@ -1,21 +1,22 @@
 {
-  "name": "serverless-with-lambda-layer",
+  "name": "serverless-with-preexisting-lambda-layer",
   "version": "0.0.0",
   "description": "This package demonstrates using @sparticuz/chromium as a devDependency with a layer that contains the binaries",
   "license": "ISC",
   "author": {
     "name": "Kyle McNally"
   },
+  "type": "module",
   "main": "index.js",
   "scripts": {
-    "deploy": "sls deploy",
-    "test": "sls invoke --function chromium-test --log"
+    "deploy": "osls deploy",
+    "test": "osls invoke --function chromium-test --log"
   },
   "dependencies": {
-    "puppeteer-core": "19.6.3"
+    "puppeteer-core": "26.0.0"
   },
   "devDependencies": {
-    "@sparticuz/chromium": "110.0.0",
-    "serverless": "^3.27.0"
+    "@sparticuz/chromium": "158.0.0",
+    "osls": "4.10.0"
   }
 }

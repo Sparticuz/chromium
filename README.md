@@ -40,9 +40,9 @@ However, maintaining the package became difficult due to the rapid pace of `pupp
 
 ## Install
 
-[`puppeteer` ships with a preferred version of `chromium`](https://pptr.dev/faq#q-why-doesnt-puppeteer-vxxx-work-with-a-certain-version-of-chrome-or-firefox). To determine which version of `@sparticuz/chromium` you need, visit the [Puppeteer Chromium Support page](https://pptr.dev/chromium-support).
+[`puppeteer` ships with a preferred version of `chromium`](https://pptr.dev/supported-browsers#chrome). To determine which version of `@sparticuz/chromium` you need, visit the [Puppeteer Chromium Support page](https://pptr.dev/chromium-support).
 
-> For example, as of today, the latest version of `puppeteer` is `18.0.5`, and the latest supported version of Chromium is `106.0.5249.0`. Therefore, you should install `@sparticuz/chromium@106`.
+> For example, Puppeteer `26.0.0` targets Chrome `158`, so pair it with `@sparticuz/chromium@158`.
 
 ```shell
 # Puppeteer or Playwright is a production dependency
@@ -198,13 +198,17 @@ const browser = await puppeteer.launch({
 
 Here are some example projects and guides for other services:
 
-- [Production Dependency](https://github.com/Sparticuz/chromium/tree/master/examples/production-dependency)
-- [Serverless Framework with Lambda Layer](https://github.com/Sparticuz/chromium/tree/master/examples/serverless-with-lambda-layer)
-- [Serverless Framework with Pre-existing Lambda Layer](https://github.com/Sparticuz/chromium/tree/master/examples/serverless-with-preexisting-lambda-layer)
-- [Chromium-min](https://github.com/Sparticuz/chromium/tree/master/examples/remote-min-binary)
-- [AWS SAM](https://github.com/Sparticuz/chromium/tree/master/examples/aws-sam)
+- [Production Dependency](examples/production-dependency)
+- [OSLS with a Lambda layer](examples/serverless-with-lambda-layer)
+- [OSLS with an existing Lambda layer](examples/serverless-with-preexisting-lambda-layer)
+- [OSLS with Playwright and an ARM64 pack](examples/serverless-graviton-with-pack)
+- [Vercel with Playwright](examples/vercel)
+- [Chromium-min](examples/remote-min-binary)
+- [AWS SAM](examples/aws-sam)
 - [Webpack](https://github.com/Sparticuz/chromium/issues/24#issuecomment-1343196897)
 - [Netlify](https://github.com/Sparticuz/chromium/issues/24#issuecomment-1414107620)
+
+The OSLS examples use [Open Serverless (OSLS)](https://github.com/oss-serverless/osls) and its `osls` CLI with `serverless.yml`.
 
 ### Running Locally & Headless/Headful Mode
 

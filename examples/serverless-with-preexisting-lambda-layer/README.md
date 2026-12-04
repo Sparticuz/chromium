@@ -1,6 +1,8 @@
 ## Upload Lambda layer to AWS
 
-1. Download the layer zip from Github Releases
+This example uses [OSLS](https://github.com/oss-serverless/osls). With Node.js 24 and configured AWS credentials, set `CHROMIUM_LAYER_ARN` to the versioned ARN of your published Chromium layer (`- arn:aws:lambda:us-east-1:************:layer:chromium:*`), then run `npm install`, `npm run deploy`, and `npm test` to invoke the deployed function.
+
+1. Download the layer zip from the latest Github Release
    ![Step 1](docs/step1.png)
 2. Create a S3 bucket, or use a pre-existing bucket, upload the zip, and copy the URL
    ![Step 2](docs/step2.png)
@@ -15,7 +17,7 @@ service: sls-with-preexisting-layer
 
 provider:
   name: aws
-  runtime: nodejs18.x
+  runtime: nodejs24.x
   stage: dev
   region: us-east-1
   timeout: 300
@@ -24,17 +26,5 @@ functions:
   chromium-test:
     handler: index.handler
     layers:
-      - arn:aws:lambda:us-east-1:************:layer:chromium:*
-```
-
-# BONUS
-
-These steps can easily be automated using the following code:
-
-```shell
-$ chromiumVersion="112.0.0"
-$ bucketName="chromiumUploadBucket"
-$ wget "https://github.com/Sparticuz/chromium/releases/download/v${chromiumVersion}/chromium-v${chromiumVersion}-layer.zip"
-$ aws s3 cp "chromium-v${chromiumVersion}-layer.zip" "s3://${bucketName}/chromiumLayers/chromium-v${chromiumVersion}-layer.zip"
-$ aws lambda publish-layer-version --layer-name chromium --description "Chromium v${chromiumVersion}" --content "S3Bucket=${bucketName},S3Key=chromiumLayers/chromium-v${chromiumVersion}-layer.zip" --compatible-runtimes nodejs --compatible-architectures x86_64
+      - ${env:CHROMIUM_LAYER_ARN}
 ```

@@ -1,12 +1,14 @@
 import chromium from "@sparticuz/chromium";
 import puppeteer from "puppeteer-core";
 
-export const lambdaHandler = async (event, context) => {
+export const lambdaHandler = async () => {
   const browser = await puppeteer.launch({
-    args: chromium.args,
-    defaultViewport: chromium.defaultViewport,
+    args: await puppeteer.defaultArgs({
+      args: chromium.args,
+      headless: "shell",
+    }),
     executablePath: await chromium.executablePath(),
-    headless: chromium.headless,
+    headless: "shell",
   });
 
   const page = await browser.newPage();

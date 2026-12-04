@@ -1,17 +1,18 @@
 {
   "name": "chromium-production-dependency",
   "version": "0.0.0",
-  "description": "This package demonstrates using @sparticuz/chromium as a production dependency. WARNING: This package is over 50 megabytes and will likely not deploy using anything other than self-host",
+  "description": "This package demonstrates bundling @sparticuz/chromium as a production dependency on Linux x86-64",
   "license": "ISC",
   "author": {
     "name": "Kyle McNally"
   },
+  "type": "module",
   "main": "index.js",
   "scripts": {
     "test": "node index.js"
   },
   "dependencies": {
-    "@sparticuz/chromium": "110.0.0",
-    "puppeteer-core": "19.6.3"
+    "@sparticuz/chromium": "158.0.0",
+    "puppeteer-core": "26.0.0"
   }
 }
