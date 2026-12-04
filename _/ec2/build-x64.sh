@@ -19,8 +19,7 @@ strip -o /srv/build/chromium/chromium-"${CHROME_VERSION}" out/Headless/x64/headl
 brotli --best --force /srv/build/chromium/"chromium-${CHROME_VERSION}"
 
 # Archive SwiftShader
-tar --directory out/Headless/x64 --create --file /srv/build/chromium/swiftshader.tar \
-  libEGL.so libGLESv2.so libvk_swiftshader.so libvulkan.so.1 vk_swiftshader_icd.json
+bash "$SCRIPT_DIR/package-swiftshader.sh" out/Headless/x64 /srv/build/chromium/swiftshader.tar
 brotli --best --force /srv/build/chromium/swiftshader.tar
 
 # Package AL2023 x64 system libraries
