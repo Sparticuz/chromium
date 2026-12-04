@@ -1,31 +1,26 @@
-const puppeteer = require("puppeteer-core");
-const chromium = require("@sparticuz/chromium-min");
+import assert from "node:assert/strict";
+import chromium from "@sparticuz/chromium-min";
+import { chromium as playwright } from "playwright-core";
 
-module.exports = {
-  handler: async () => {
-    try {
-      const browser = await puppeteer.launch({
-        args: chromium.args,
-        defaultViewport: chromium.defaultViewport,
-        executablePath: await chromium.executablePath(
-          "https://github.com/Sparticuz/chromium/releases/download/v135.0.0-next.3/chromium-v135.0.0-next.3-pack.arm64.tar",
-        ),
-        headless: chromium.headless,
-        ignoreHTTPSErrors: true,
-      });
+export const handler = async () => {
+  const browser = await playwright.launch({
+    args: chromium.args,
+    executablePath: await chromium.executablePath(
+      "https://github.com/Sparticuz/chromium/releases/download/v158.0.0/chromium-v158.0.0-pack.arm64.tar",
+    ),
+  });
 
-      const page = await browser.newPage();
-
-      await page.goto("https://www.example.com", { waitUntil: "networkidle0" });
-
-      console.log("Chromium:", await browser.version());
-      console.log("Page Title:", await page.title());
-
-      await page.close();
-
-      await browser.close();
-    } catch (error) {
-      throw new Error(error.message);
-    }
-  },
+  try {
+    const page = await browser.newPage();
+    await page.setContent("<title>ARM64</title>");
+    const title = await page.title();
+    assert.equal(title, "ARM64");
+    return {
+      title,
+      browserVersion: browser.version(),
+      architecture: process.arch,
+    };
+  } finally {
+    await browser.close();
+  }
 };
