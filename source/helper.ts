@@ -41,24 +41,29 @@ export const downloadFile = async (
 };
 
 /**
- * Adds the proper folders to the environment
- * @param baseLibPath the path to this packages lib folder
+ * Adds Chromium's runtime paths to the supplied environment.
  */
-export const setupLambdaEnvironment = (baseLibPath: string) => {
-  // If the FONTCONFIG_PATH is not set, set it to /tmp/fonts
-  process.env["FONTCONFIG_PATH"] ??= join(tmpdir(), "fonts");
-  // Set up Home folder if not already set
-  process.env["HOME"] ??= tmpdir();
+export const applyLambdaEnvironment = (
+  baseLibPath: string,
+  env: NodeJS.ProcessEnv,
+) => {
+  env["FONTCONFIG_PATH"] ??= join(tmpdir(), "fonts");
+  env["HOME"] ??= tmpdir();
 
-  // If LD_LIBRARY_PATH is undefined, set it to baseLibPath, otherwise, add it
-  if (process.env["LD_LIBRARY_PATH"] === undefined) {
-    process.env["LD_LIBRARY_PATH"] = baseLibPath;
-  } else if (!process.env["LD_LIBRARY_PATH"].startsWith(baseLibPath)) {
-    process.env["LD_LIBRARY_PATH"] = [
+  if (env["LD_LIBRARY_PATH"] === undefined) {
+    env["LD_LIBRARY_PATH"] = baseLibPath;
+  } else if (!env["LD_LIBRARY_PATH"].startsWith(baseLibPath)) {
+    env["LD_LIBRARY_PATH"] = [
       baseLibPath,
-      ...new Set(process.env["LD_LIBRARY_PATH"].split(":")),
+      ...new Set(env["LD_LIBRARY_PATH"].split(":")),
     ].join(":");
   }
+  return env;
+};
+
+/** Legacy explicit setup that mutates process.env. Prefer chromium.launchEnv(). */
+export const setupLambdaEnvironment = (baseLibPath: string) => {
+  applyLambdaEnvironment(baseLibPath, process.env);
 };
 
 /**

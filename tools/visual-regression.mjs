@@ -13,7 +13,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import puppeteer from "puppeteer-core";
 
-import chromium, { inflate, setupLambdaEnvironment } from "../build/index.js";
+import { applyLambdaEnvironment } from "../build/helper.js";
+import chromium, { inflate } from "../build/index.js";
 
 const OUTPUT_DIR = process.argv[2];
 if (!OUTPUT_DIR) {
@@ -37,8 +38,10 @@ const pages = [
 ];
 
 // Match the Lambda environment setup used by tests/chromium.test.ts
-process.env["FONTCONFIG_PATH"] = join(tmpdir(), "fonts");
-setupLambdaEnvironment(join(tmpdir(), "al2023", "lib"));
+const env = applyLambdaEnvironment(join(tmpdir(), "al2023", "lib"), {
+  ...process.env,
+  FONTCONFIG_PATH: join(tmpdir(), "fonts"),
+});
 await inflate(join("bin", "al2023.tar.br"));
 
 const browser = await puppeteer.launch({
@@ -54,6 +57,7 @@ const browser = await puppeteer.launch({
     isMobile: false,
     width: 1920,
   },
+  env,
   executablePath: await chromium.executablePath("./bin/"),
   headless: "shell",
 });
