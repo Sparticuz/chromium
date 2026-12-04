@@ -1,29 +1,28 @@
-const puppeteer = require("puppeteer-core");
-const chromium = require("@sparticuz/chromium");
+import puppeteer from "puppeteer-core";
+import chromium from "@sparticuz/chromium";
 
-module.exports = {
-  handler: async () => {
-    try {
-      const browser = await puppeteer.launch({
+export const handler = async () => {
+  try {
+    const browser = await puppeteer.launch({
+      args: await puppeteer.defaultArgs({
         args: chromium.args,
-        defaultViewport: chromium.defaultViewport,
-        executablePath: await chromium.executablePath(),
-        headless: chromium.headless,
-        ignoreHTTPSErrors: true,
-      });
+        headless: "shell",
+      }),
+      executablePath: await chromium.executablePath(),
+      headless: "shell",
+    });
 
-      const page = await browser.newPage();
+    const page = await browser.newPage();
 
-      await page.goto("https://www.example.com", { waitUntil: "networkidle0" });
+    await page.goto("https://www.example.com", { waitUntil: "networkidle0" });
 
-      console.log("Chromium:", await browser.version());
-      console.log("Page Title:", await page.title());
+    console.log("Chromium:", await browser.version());
+    console.log("Page Title:", await page.title());
 
-      await page.close();
+    await page.close();
 
-      await browser.close();
-    } catch (error) {
-      throw new Error(error.message);
-    }
-  },
+    await browser.close();
+  } catch (error) {
+    throw new Error(error.message);
+  }
 };

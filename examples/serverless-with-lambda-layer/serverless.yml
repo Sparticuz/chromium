@@ -2,7 +2,7 @@ service: sls-with-layer
 
 provider:
   name: aws
-  runtime: nodejs18.x
+  runtime: nodejs24.x
   stage: dev
   region: us-east-1
   timeout: 300
@@ -16,4 +16,4 @@ functions:
 layers:
   chromiumtest:
     package:
-      artifact: ../../chromium.zip
+      artifact: ../../chromium-v158.0.0-layer.x64.zip

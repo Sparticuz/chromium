@@ -2,7 +2,7 @@
 
 1. Install AWS SAM CLI: https://github.com/aws/aws-sam-cli/
 
-1. Ensure Docker is installed and running: https://www.docker.com/
+1. Set up a container runtime supported by SAM CLI for local invocation.
 
 1. Build the project:
 

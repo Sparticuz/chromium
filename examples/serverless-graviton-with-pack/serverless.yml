@@ -2,7 +2,7 @@ service: sls-graviton-with-pack
 
 provider:
   name: aws
-  runtime: nodejs22.x
+  runtime: nodejs24.x
   architecture: arm64
   stage: dev
   region: us-east-1
