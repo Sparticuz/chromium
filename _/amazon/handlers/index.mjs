@@ -23,6 +23,7 @@ export const handler = async (
         isMobile: false,
         width: 1920,
       },
+      env: chromium.launchEnv(),
       executablePath: await chromium.executablePath(),
       headless: "shell",
     });

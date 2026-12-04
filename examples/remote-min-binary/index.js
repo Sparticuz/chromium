@@ -8,6 +8,7 @@ const handler = async () => {
         args: chromium.args,
         headless: "shell",
       }),
+      env: chromium.launchEnv?.(),
       executablePath: await chromium.executablePath(
         "https://github.com/Sparticuz/chromium/releases/download/v158.0.0/chromium-v158.0.0-pack.x64.tar",
       ),
