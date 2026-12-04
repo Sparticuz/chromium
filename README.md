@@ -406,7 +406,7 @@ diff --git a/_/ec2/args-x64.gn b/_/ec2/args-x64.gn
 
 ### Can I use a language other than Javascript (NodeJS)?
 
-Yes, you will need to write your own Brotli extraction algorithm and args inclusion. (Basically, rewrite the typescript files). The binaries, once extracted, will work with any language.
+Yes. On Amazon Linux 2023 Lambda, you can use the [pre-expanded layer and Python smoke example](examples/python-with-expanded-layer/README.md) without Node.js or runtime Brotli extraction. Other languages can launch the same `/opt/browser/chromium` executable with the same library and font paths.
 
 - C Sharp: https://github.com/Podginator/lambda-chromium-playwright-CSharp/tree/main
 
