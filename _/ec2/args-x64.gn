@@ -10,6 +10,7 @@ ffmpeg_branding = "Chrome"
 is_component_build = false
 is_debug = false
 is_official_build = true
+optimize_for_size = true
 proprietary_codecs = true
 symbol_level = 0
 target_os = "linux"
