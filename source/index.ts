@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+  applyLambdaEnvironment,
   downloadAndExtract,
   isRunningInAmazonLinux2023,
   isValidUrl,
-  setupLambdaEnvironment,
 } from "./helper.js";
 import { inflate } from "./lambdafs.js";
 import { getBinPath } from "./paths.js";
@@ -14,11 +14,6 @@ import { getBinPath } from "./paths.js";
 const nodeMajorVersion = Number.parseInt(
   process.versions.node.split(".", 1)[0] ?? "",
 );
-
-// Setup the lambda environment
-if (isRunningInAmazonLinux2023(nodeMajorVersion)) {
-  setupLambdaEnvironment(join(tmpdir(), "al2023", "lib"));
-}
 
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class -- This class is used to group related static methods together, and it is not meant to be instantiated
 class Chromium {
@@ -167,6 +162,15 @@ class Chromium {
     // Returns the first result of the promise, which is the location of the `chromium` binary
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- We know that result will have at least one item because we are always inflating the `chromium.br` file, which is the first item in the promises array
     return result.shift()!;
+  }
+
+  /** Returns an environment for the browser launcher without modifying process.env. */
+  static launchEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+    const env = { ...baseEnv };
+    if (isRunningInAmazonLinux2023(nodeMajorVersion)) {
+      applyLambdaEnvironment(join(tmpdir(), "al2023", "lib"), env);
+    }
+    return env;
   }
 }
 

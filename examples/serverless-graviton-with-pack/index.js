@@ -5,6 +5,7 @@ import { chromium as playwright } from "playwright-core";
 export const handler = async () => {
   const browser = await playwright.launch({
     args: chromium.args,
+    env: chromium.launchEnv?.(),
     executablePath: await chromium.executablePath(
       "https://github.com/Sparticuz/chromium/releases/download/v158.0.0/chromium-v158.0.0-pack.arm64.tar",
     ),

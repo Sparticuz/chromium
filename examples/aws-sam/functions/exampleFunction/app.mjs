@@ -7,6 +7,7 @@ export const lambdaHandler = async () => {
       args: chromium.args,
       headless: "shell",
     }),
+    env: chromium.launchEnv?.(),
     executablePath: await chromium.executablePath(),
     headless: "shell",
   });

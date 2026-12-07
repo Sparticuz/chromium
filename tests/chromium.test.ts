@@ -1,5 +1,5 @@
 import { packTar } from "modern-tar/fs";
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
@@ -25,17 +25,18 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from "vitest";
 
 import {
+  applyLambdaEnvironment,
   createSymlink,
   downloadAndExtract,
   downloadFile,
   isRunningInAmazonLinux2023,
   isValidUrl,
-  setupLambdaEnvironment,
 } from "../source/helper.js";
-import chromium from "../source/index.js";
+import chromium, { setupLambdaEnvironment } from "../source/index.js";
 import { inflate } from "../source/lambdafs.js";
 import { getBinPath } from "../source/paths.js";
 
@@ -193,8 +194,7 @@ describe("Helper", () => {
     it("should reject when status code is not 200", async () => {
       // Execute & Verify
       await expect(
-        // eslint-disable-next-line sonarjs/publicly-writable-directories -- This file is created in the system temp directory, which is writable
-        downloadFile(`${baseUrl}/file.zip`, "/tmp/file.zip"),
+        downloadFile(`${baseUrl}/file.zip`, join(tmpdir(), "file.zip")),
       ).rejects.toStrictEqual(new Error("Unexpected status code: 404."));
     });
   });
@@ -203,8 +203,7 @@ describe("Helper", () => {
     it("should set FONTCONFIG_PATH if not defined", () => {
       delete process.env["FONTCONFIG_PATH"];
       setupLambdaEnvironment("/lib/path");
-      // eslint-disable-next-line sonarjs/publicly-writable-directories -- This test is modifying the process environment, which is acceptable in this context
-      expect(process.env["FONTCONFIG_PATH"]).toBe("/tmp/fonts");
+      expect(process.env["FONTCONFIG_PATH"]).toBe(join(tmpdir(), "fonts"));
     });
 
     it("should not override FONTCONFIG_PATH if already defined", () => {
@@ -216,7 +215,7 @@ describe("Helper", () => {
     it("should set HOME if not defined", () => {
       delete process.env["HOME"];
       setupLambdaEnvironment("/lib/path");
-      expect(process.env["HOME"]).toBe("/tmp");
+      expect(process.env["HOME"]).toBe(tmpdir());
     });
 
     it("should not override HOME if already defined", () => {
@@ -243,6 +242,12 @@ describe("Helper", () => {
       process.env["LD_LIBRARY_PATH"] = "/lib/path:/usr/lib";
       setupLambdaEnvironment("/lib/path");
       expect(process.env["LD_LIBRARY_PATH"]).toBe("/lib/path:/usr/lib");
+    });
+
+    it("preserves the legacy prefix check for explicit callers", () => {
+      process.env["LD_LIBRARY_PATH"] = "/lib/path-other:/opt/lib";
+      setupLambdaEnvironment("/lib/path");
+      expect(process.env["LD_LIBRARY_PATH"]).toBe("/lib/path-other:/opt/lib");
     });
   });
 
@@ -496,6 +501,71 @@ describe("Helper", () => {
   });
 });
 
+describe("Launch environment", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("gives Chromium its library path without changing what sibling processes inherit", async () => {
+    vi.stubEnv("AWS_EXECUTION_ENV", "AWS_Lambda_nodejs24.x");
+    vi.stubEnv("LD_LIBRARY_PATH", "/opt/lib");
+    vi.stubEnv("FONTCONFIG_PATH", undefined);
+    vi.stubEnv("HOME", undefined);
+    vi.resetModules();
+
+    const { default: browser } = await import("../source/index.js");
+    const readChildLibraryPath = (env?: NodeJS.ProcessEnv) =>
+      execFileSync(process.execPath, ["-p", "process.env.LD_LIBRARY_PATH"], {
+        encoding: "utf8",
+        env,
+      }).trim();
+
+    expect(process.env["LD_LIBRARY_PATH"]).toBe("/opt/lib");
+
+    const env = browser.launchEnv();
+    expect(readChildLibraryPath(env)).toBe(
+      `${join(tmpdir(), "al2023", "lib")}:/opt/lib`,
+    );
+    expect(env["FONTCONFIG_PATH"]).toBe(join(tmpdir(), "fonts"));
+    expect(env["HOME"]).toBe(tmpdir());
+
+    expect(process.env["FONTCONFIG_PATH"]).toBeUndefined();
+    expect(process.env["HOME"]).toBeUndefined();
+    expect(readChildLibraryPath()).toBe("/opt/lib");
+  });
+
+  it("preserves caller settings and returns an independent environment", () => {
+    vi.stubEnv("AWS_EXECUTION_ENV", "AWS_Lambda_nodejs24.x");
+    const browserLib = join(tmpdir(), "al2023", "lib");
+    const baseEnv = {
+      FONTCONFIG_PATH: "/custom/fonts",
+      HOME: "/custom/home",
+      LD_LIBRARY_PATH: "/opt/lib:/opt/lib",
+      PATH: "/custom/bin",
+    };
+
+    const env = chromium.launchEnv(baseEnv);
+    expect(env).toEqual({
+      ...baseEnv,
+      LD_LIBRARY_PATH: `${browserLib}:/opt/lib`,
+    });
+    expect(baseEnv.LD_LIBRARY_PATH).toBe("/opt/lib:/opt/lib");
+    expect(chromium.launchEnv(baseEnv)).not.toBe(env);
+  });
+
+  it("copies the environment without AL2023 defaults on ordinary hosts", () => {
+    vi.stubEnv("AWS_EXECUTION_ENV", undefined);
+    vi.stubEnv("AWS_LAMBDA_JS_RUNTIME", undefined);
+    vi.stubEnv("CODEBUILD_BUILD_IMAGE", undefined);
+    vi.stubEnv("VERCEL", undefined);
+    const baseEnv = { LD_LIBRARY_PATH: "/opt/lib" };
+
+    const env = chromium.launchEnv(baseEnv);
+    expect(env).toEqual(baseEnv);
+    expect(env).not.toBe(baseEnv);
+  });
+});
+
 describe("Paths", () => {
   it("should return the correct bin path for modules", () => {
     // This test isn't doing any testing
@@ -507,14 +577,6 @@ describe("Paths", () => {
 
 describe("Integration", () => {
   let browser: Browser;
-
-  /**
-   * Setup FONTCONFIG_PATH for non-lambda environments
-   * This is needed for the fontconfig library to find the fonts
-   */
-  beforeAll(() => {
-    process.env["FONTCONFIG_PATH"] = join(tmpdir(), "fonts");
-  });
 
   it("should open a Chromium window", async ({ onTestFinished }) => {
     const binaryDirectory = mkdtempSync(join(tmpdir(), "chromium-test-"));
@@ -534,8 +596,11 @@ describe("Integration", () => {
       args: chromium.args,
       headless: "shell",
     });
-    // Force the setup of Lambda environment
-    setupLambdaEnvironment(join(tmpdir(), "al2023", "lib"));
+    // Hosted Linux runners use the bundled libraries even outside Lambda.
+    const env = applyLambdaEnvironment(join(tmpdir(), "al2023", "lib"), {
+      ...process.env,
+      FONTCONFIG_PATH: join(tmpdir(), "fonts"),
+    });
     await inflate(join(binaryDirectory, "al2023.tar.br"));
     // Console log the contents of /tmp
 
@@ -549,6 +614,7 @@ describe("Integration", () => {
         isMobile: false,
         width: 1920,
       },
+      env,
       executablePath: await chromium.executablePath(binaryDirectory),
       headless: "shell",
     });
@@ -559,7 +625,7 @@ describe("Integration", () => {
     } catch (error) {
       console.error("Error listing /tmp directory:", error);
     }
-    console.log("Browser", browser.connected, process.env["LD_LIBRARY_PATH"]);
+    console.log("Browser", browser.connected);
     const version = await browser.version();
     expect(browser.connected).toBe(true);
     expect(version).toContain("HeadlessChrome");

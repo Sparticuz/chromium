@@ -8,6 +8,7 @@ export const handler = async () => {
         args: chromium.args,
         headless: "shell",
       }),
+      env: chromium.launchEnv?.(),
       executablePath: await chromium.executablePath(),
       headless: "shell",
     });

@@ -93,6 +93,7 @@ test("Check the page title of example.com", async (t) => {
       headless: "shell",
     }),
     defaultViewport: viewport,
+    env: chromium.launchEnv(),
     executablePath: await chromium.executablePath(),
     headless: "shell",
   });
@@ -117,6 +118,7 @@ import chromium from "@sparticuz/chromium";
 test("Check the page title of example.com", async (t) => {
   const browser = await playwright.launch({
     args: chromium.args, // Playwright merges the args
+    env: chromium.launchEnv(),
     executablePath: await chromium.executablePath(),
     // headless: true, /* true is the default */
   });
@@ -164,6 +166,7 @@ const viewport = {
 const browser = await puppeteer.launch({
   args: await puppeteer.defaultArgs({ args: chromium.args, headless: "shell" }),
   defaultViewport: viewport,
+  env: chromium.launchEnv(),
   executablePath: await chromium.executablePath("/opt/chromium"),
   headless: "shell",
 });
@@ -187,6 +190,7 @@ const viewport = {
 const browser = await puppeteer.launch({
   args: await puppeteer.defaultArgs({ args: chromium.args, headless: "shell" }),
   defaultViewport: viewport,
+  env: chromium.launchEnv(),
   executablePath: await chromium.executablePath(
     "https://www.example.com/chromiumPack.tar",
   ),
@@ -241,6 +245,7 @@ const browser = await puppeteer.launch({
         headless: headlessType,
       }),
   defaultViewport: viewport,
+  env: process.env.IS_LOCAL ? undefined : chromium.launchEnv(),
   executablePath:
     process.env.IS_LOCAL ?
       "/tmp/localChromium/chromium/linux-1122391/chrome-linux/chrome"
@@ -267,6 +272,7 @@ const isLocal = process.env.IS_LOCAL;
 
 const browser = await playwright.launch({
   args: isLocal ? [] : chromium.args,
+  env: isLocal ? undefined : chromium.launchEnv(),
   executablePath:
     isLocal ?
       "/path/to/local/chromium" // e.g., from `npx playwright install chromium`
@@ -425,6 +431,7 @@ const userDataDir = `/tmp/pw-${randomUUID()}`;
 
 const browser = await playwright.launch({
   args: [...chromium.args, `--user-data-dir=${userDataDir}`],
+  env: chromium.launchEnv(),
   executablePath: await chromium.executablePath(),
   headless: true,
 });
@@ -480,10 +487,21 @@ By default, this package uses `swiftshader`/`angle` to do CPU acceleration for W
 
 ## API
 
+**Upgrading:** Importing either package no longer changes `process.env`. When
+launching the supplied binary on a supported Lambda runtime, pass
+`env: chromium.launchEnv()` to Puppeteer, Playwright, or your own launcher.
+By default the browser still inherits your Node environment. To limit what the
+browser inherits, pass an allowlisted environment to `chromium.launchEnv(baseEnv)`.
+The legacy `setupLambdaEnvironment()` export is deprecated and still modifies
+`process.env` if called directly.
+The checked-in examples use `launchEnv?.()` because they pin an older release
+that still sets the environment on import.
+
 | Method / Property                   | Returns           | Description                                                                                                                                             |
 | ----------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `args`                              | `Array<string>`   | Provides a list of recommended additional [Chromium flags](https://github.com/GoogleChrome/chrome-launcher/blob/master/docs/chrome-flags-for-tools.md). |
 | `executablePath(location?: string)` | `Promise<string>` | Returns the path where the Chromium binary was extracted.                                                                                               |
+| `launchEnv(baseEnv?)`               | `NodeJS.ProcessEnv` | Copies `baseEnv` (default: `process.env`) and adds the bundled library path and missing font/home defaults on detected Amazon Linux 2023 runtimes.      |
 | `setGraphicsMode`                   | `void`            | Sets the graphics mode to either `true` or `false`.                                                                                                     |
 | `graphics`                          | `boolean`         | Returns a boolean indicating whether WebGL is enabled or disabled.                                                                                      |
 
