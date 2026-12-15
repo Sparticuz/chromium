@@ -64,7 +64,7 @@ aws s3 cp s3://BUCKET/REVISION/build.json - | jq .
 ### IAM User for GitHub Actions Runner
 
 The GHA runner uses `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` to launch
-EC2 instances, manage security groups, and read/write S3 markers. Create an
+EC2 instances, check the build security group, and read/write S3 markers. Create an
 IAM user (or use OIDC federation) with the following policy:
 
 ```json
@@ -78,8 +78,6 @@ IAM user (or use OIDC federation) with the following policy:
         "ec2:DescribeVpcs",
         "ec2:DescribeSubnets",
         "ec2:DescribeSecurityGroups",
-        "ec2:CreateSecurityGroup",
-        "ec2:AuthorizeSecurityGroupIngress",
         "ec2:DescribeInstanceTypeOfferings",
         "ec2:RunInstances",
         "ec2:DescribeInstances",
@@ -120,7 +118,7 @@ IAM user (or use OIDC federation) with the following policy:
 | Permission                                                                                   | Used by                                           | Purpose                                                      |
 | -------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------ |
 | `ec2:DescribeVpcs`, `ec2:DescribeSubnets`                                                    | `build-chromium.yml`                              | Find default VPC and subnet                                  |
-| `ec2:DescribeSecurityGroups`, `ec2:CreateSecurityGroup`, `ec2:AuthorizeSecurityGroupIngress` | `build-chromium.yml`                              | Create or reuse `chromium-build` SG, add SSH rule            |
+| `ec2:DescribeSecurityGroups`                                                                 | `build-chromium.yml`                              | Verify the outbound-only build group                         |
 | `ec2:DescribeInstanceTypeOfferings`                                                          | `build-chromium.yml`                              | Find AZs supporting the instance type                        |
 | `ec2:RunInstances`, `ec2:CreateTags`                                                         | `build-chromium.yml`                              | Launch the build instance                                    |
 | `ec2:DescribeInstances`                                                                      | `build-chromium.yml`, `build-safety-net.yml`      | Wait for running state; find instances by tag                |
@@ -234,11 +232,11 @@ Create a **granular access token** on npmjs.com with:
 - Packages: `@sparticuz/chromium`, `@sparticuz/chromium-min`
 - Permissions: **Read and write**
 
-### Security Group: `chromium-build`
+### Security groups
 
-Created automatically by the workflow on first run. Uses default VPC egress
-rules (all outbound traffic allowed). When the `build:ssh` label is present,
-port 22 is opened for SSH access (key-only auth via `SSH_PUBLIC_KEY` secret).
+Configure the [build environment variables](../../CONTRIBUTING.md#build-environment-variables)
+before launching a build. Both workers use the outbound-only group. Only the main
+worker gets an additional SSH group when `build:ssh` is set.
 
 ## Local Testing
 

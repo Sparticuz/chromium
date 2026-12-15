@@ -59,11 +59,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           LABELS=$(gh api repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/labels \
-            --jq '.[].name' | tr '\n' ' ')
+            --jq '.[].name')
           echo "PR labels: ${LABELS}"
 
           # Spot is default; build:on-demand overrides
-          if echo "$LABELS" | grep -q 'build:on-demand'; then
+          if grep -Fxq 'build:on-demand' <<< "$LABELS"; then
             echo "use_spot=false" >> "$GITHUB_OUTPUT"
             echo "Market type: on-demand"
           else
@@ -72,7 +72,7 @@ jobs:
           fi
 
           # SSH is off by default; build:ssh enables
-          if echo "$LABELS" | grep -q 'build:ssh'; then
+          if grep -Fxq 'build:ssh' <<< "$LABELS"; then
             echo "use_ssh=true" >> "$GITHUB_OUTPUT"
             echo "SSH: enabled"
           else
@@ -127,6 +127,10 @@ jobs:
           SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
           USE_SSH: ${{ steps.options.outputs.use_ssh }}
         run: |
+          if [ "$USE_SSH" = "true" ]; then
+            : "${SSH_PUBLIC_KEY:?build:ssh requires SSH_PUBLIC_KEY}"
+          fi
+
           # Package the _/ec2/ directory as a compressed tarball
           ARCHIVE_B64=$(tar czf - -C _/ ec2/ | base64 -w 0)
 
@@ -147,7 +151,7 @@ jobs:
             echo "AWS_DEFAULT_REGION=\"${AWS_DEFAULT_REGION}\""
             echo 'export CHROMIUM_REVISION S3_BUCKET GITHUB_PAT GITHUB_REPO PR_NUMBER AWS_DEFAULT_REGION'
             echo ''
-            if [ "${USE_SSH}" = "true" ] && [ -n "${SSH_PUBLIC_KEY:-}" ]; then
+            if [ "${USE_SSH}" = "true" ]; then
               echo '# SSH access: inject public key for root'
               echo 'mkdir -p /root/.ssh && chmod 700 /root/.ssh'
               echo "echo '${SSH_PUBLIC_KEY}' >> /root/.ssh/authorized_keys"
@@ -258,39 +262,28 @@ jobs:
             echo "EOF" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Create security group (if needed)
-        id: sg
+      - name: Check build network
         env:
+          BUILD_SG_ID: ${{ vars.CHROMIUM_BUILD_SG_ID }}
+          SSH_SG_ID: ${{ vars.CHROMIUM_SSH_SG_ID }}
           USE_SSH: ${{ steps.options.outputs.use_ssh }}
+          VPC_ID: ${{ steps.vpc.outputs.vpc_id }}
         run: |
-          SG_NAME="chromium-build"
-          VPC_ID="${{ steps.vpc.outputs.vpc_id }}"
-
-          SG_ID=$(aws ec2 describe-security-groups \
-            --filters "Name=group-name,Values=${SG_NAME}" "Name=vpc-id,Values=${VPC_ID}" \
-            --query 'SecurityGroups[0].GroupId' --output text 2>/dev/null || true)
-
-          if [ "$SG_ID" = "None" ] || [ -z "$SG_ID" ]; then
-            echo "Creating security group..."
-            SG_ID=$(aws ec2 create-security-group \
-              --group-name "${SG_NAME}" \
-              --description "Chromium build - egress + optional SSH" \
-              --vpc-id "${VPC_ID}" \
-              --query 'GroupId' --output text)
-            echo "Security group created: ${SG_ID}"
-          else
-            echo "Security group exists: ${SG_ID}"
+          # The shared group must never expose ports on ordinary builds or the arm64 helper.
+          aws ec2 describe-security-groups \
+            --group-ids "${BUILD_SG_ID:?Set CHROMIUM_BUILD_SG_ID in the build environment}" \
+            --output json | jq -e --arg vpc "$VPC_ID" \
+              '.SecurityGroups[0] | .VpcId == $vpc and .IpPermissions == []' >/dev/null || {
+                echo "::error::The build group must be in the default VPC with no inbound rules"
+                exit 1
+              }
+          if [ "$USE_SSH" = "true" ]; then
+            : "${SSH_SG_ID:?build:ssh requires CHROMIUM_SSH_SG_ID}"
+            if [ "$SSH_SG_ID" = "$BUILD_SG_ID" ]; then
+              echo "::error::SSH requires a separate security group"
+              exit 1
+            fi
           fi
-
-          # Add SSH ingress if requested (idempotent)
-          if [ "${USE_SSH}" = "true" ]; then
-            aws ec2 authorize-security-group-ingress \
-              --group-id "${SG_ID}" \
-              --protocol tcp --port 22 --cidr 0.0.0.0/0 2>/dev/null || true
-            echo "SSH ingress rule ensured"
-          fi
-
-          echo "sg_id=${SG_ID}" >> "$GITHUB_OUTPUT"
 
       - name: Get AMI ID
         id: ami
@@ -332,8 +325,15 @@ jobs:
         env:
           REVISION: ${{ steps.revision.outputs.revision }}
           USE_SPOT: ${{ steps.options.outputs.use_spot }}
+          BUILD_SG_ID: ${{ vars.CHROMIUM_BUILD_SG_ID }}
+          SSH_SG_ID: ${{ vars.CHROMIUM_SSH_SG_ID }}
+          USE_SSH: ${{ steps.options.outputs.use_ssh }}
           SUBNET_IDS: ${{ steps.vpc.outputs.subnet_ids }}
         run: |
+          SECURITY_GROUPS=("$BUILD_SG_ID")
+          if [ "$USE_SSH" = "true" ]; then
+            SECURITY_GROUPS+=("$SSH_SG_ID")
+          fi
           MARKET_OPTS=()
           if [ "${USE_SPOT}" = "true" ]; then
             MARKET_OPTS=(--instance-market-options 'MarketType=spot,SpotOptions={SpotInstanceType=one-time,InstanceInterruptionBehavior=terminate}')
@@ -348,7 +348,7 @@ jobs:
             if INSTANCE_ID=$(aws ec2 run-instances \
               --image-id "${{ steps.ami.outputs.ami_id }}" \
               --instance-type "${X64_INSTANCE_TYPE}" \
-              --security-group-ids "${{ steps.sg.outputs.sg_id }}" \
+              --security-group-ids "${SECURITY_GROUPS[@]}" \
               --subnet-id "${SUBNET_ID}" \
               --associate-public-ip-address \
               --instance-initiated-shutdown-behavior terminate \
@@ -395,6 +395,7 @@ jobs:
         env:
           REVISION: ${{ steps.revision.outputs.revision }}
           USE_SPOT: ${{ steps.options.outputs.use_spot }}
+          BUILD_SG_ID: ${{ vars.CHROMIUM_BUILD_SG_ID }}
           SUBNET_IDS: ${{ steps.vpc_arm64.outputs.subnet_ids }}
         run: |
           MARKET_OPTS=()
@@ -409,7 +410,7 @@ jobs:
             if INSTANCE_ID=$(aws ec2 run-instances \
               --image-id "${{ steps.ami_arm64.outputs.ami_id }}" \
               --instance-type "${ARM64_INSTANCE_TYPE}" \
-              --security-group-ids "${{ steps.sg.outputs.sg_id }}" \
+              --security-group-ids "$BUILD_SG_ID" \
               --subnet-id "${SUBNET_ID}" \
               --associate-public-ip-address \
               --instance-initiated-shutdown-behavior terminate \
@@ -464,7 +465,7 @@ jobs:
           Artifacts will be uploaded to S3, then this PR will be notified and instances will self-terminate."
 
       - name: Emergency teardown (on failure)
-        if: failure()
+        if: failure() && steps.ec2.outcome != 'skipped'
         env:
           REVISION: ${{ steps.revision.outputs.revision }}
         run: |
