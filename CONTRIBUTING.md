@@ -165,8 +165,6 @@ aws iam create-user --user-name chromium-gha-runner
         "ec2:DescribeVpcs",
         "ec2:DescribeSubnets",
         "ec2:DescribeSecurityGroups",
-        "ec2:CreateSecurityGroup",
-        "ec2:AuthorizeSecurityGroupIngress",
         "ec2:DescribeInstanceTypeOfferings",
         "ec2:RunInstances",
         "ec2:DescribeInstances",
@@ -217,9 +215,7 @@ aws iam put-user-policy \
 | Permission                            | Used by                | Purpose                                 |
 | ------------------------------------- | ---------------------- | --------------------------------------- |
 | `ec2:DescribeVpcs`, `DescribeSubnets` | `build-chromium.yml`   | Find default VPC and subnet             |
-| `ec2:DescribeSecurityGroups`          | `build-chromium.yml`   | Check if `chromium-build` SG exists     |
-| `ec2:CreateSecurityGroup`             | `build-chromium.yml`   | Create SG on first run                  |
-| `ec2:AuthorizeSecurityGroupIngress`   | `build-chromium.yml`   | Open port 22 when SSH is enabled        |
+| `ec2:DescribeSecurityGroups`          | `build-chromium.yml`   | Verify the outbound-only build group    |
 | `ec2:DescribeInstanceTypeOfferings`   | `build-chromium.yml`   | Find AZs supporting the instance type   |
 | `ec2:RunInstances`, `CreateTags`      | `build-chromium.yml`   | Launch the build instance               |
 | `ec2:DescribeInstances`               | `build-chromium.yml`   | Wait for running state, get public IP   |
@@ -267,6 +263,14 @@ The instance IP is stored in `pending.json` in S3 (see
 [Monitoring a Build](#monitoring-a-build)).
 
 ## GitHub Repository Setup
+
+### Build environment variables
+
+Under **Settings → Environments → chromium-build**, set `CHROMIUM_BUILD_SG_ID`
+to the ID of an outbound-only security group in the default VPC. For `build:ssh`,
+also set `CHROMIUM_SSH_SG_ID` to a separate group in that VPC allowing TCP 22
+only from a trusted source. The workflow attaches it only to the main worker,
+never the arm64 helper. Neither group is created or modified by the workflow.
 
 ### Secrets
 
