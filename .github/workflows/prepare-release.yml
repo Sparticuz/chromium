@@ -50,7 +50,7 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: us-east-1
           S3_BUCKET: ${{ secrets.CHROMIUM_BUILD_S3_BUCKET }}
-        run: python3 tools/verify-release-artifacts.py
+        run: node tools/verify-release-artifacts.mjs
 
       - name: Bump version in package.json
         run: npm version "${{ inputs.version }}" --no-git-tag-version

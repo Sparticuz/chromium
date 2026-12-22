@@ -32,7 +32,7 @@ jobs:
           AWS_DEFAULT_REGION: us-east-1
           S3_BUCKET: ${{ secrets.CHROMIUM_BUILD_S3_BUCKET }}
           TAG: ${{ github.ref_name }}
-        run: python3 tools/verify-release-artifacts.py --output "chromium-${TAG}-licenses.tar.gz"
+        run: node tools/verify-release-artifacts.mjs "chromium-${TAG}-licenses.tar.gz"
 
       - run: npm ci
       - run: npm run build
