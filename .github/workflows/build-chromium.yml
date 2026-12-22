@@ -23,6 +23,7 @@ jobs:
       S3_BUCKET: ${{ secrets.CHROMIUM_BUILD_S3_BUCKET }}
       X64_INSTANCE_TYPE: c8id.8xlarge
       X64_AMI_SSM: /aws/service/ami-amazon-linux-latest/al2023-ami-minimal-kernel-default-x86_64
+      BUILD_ATTEMPT: ${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}
       ARM64_INSTANCE_TYPE: m8g.medium
       ARM64_AMI_SSM: /aws/service/ami-amazon-linux-latest/al2023-ami-minimal-kernel-default-arm64
 
@@ -45,12 +46,16 @@ jobs:
           node-version: 26.x
 
       - name: Build and upload fonts
+        id: fonts
         env:
           REVISION: ${{ steps.revision.outputs.revision }}
         run: |
           mkdir -p bin
+          set -euo pipefail
           npm run build:fonts
+          digest=$(sha256sum bin/fonts.tar.br | cut -d' ' -f1)
           aws s3 cp bin/fonts.tar.br "s3://${S3_BUCKET}/${REVISION}/fonts.tar.br"
+          echo "sha256=${digest}" >> "$GITHUB_OUTPUT"
           echo "Uploaded fonts.tar.br to S3"
 
       - name: Detect build options from PR labels
@@ -124,11 +129,13 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GITHUB_PAT: ${{ secrets.AUTOMATION_TOKEN }}
           GITHUB_REPO_NAME: ${{ github.repository }}
+          BUILD_COMMIT: ${{ github.event.pull_request.head.sha }}
+          FONT_SHA256: ${{ steps.fonts.outputs.sha256 }}
           SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
           USE_SSH: ${{ steps.options.outputs.use_ssh }}
         run: |
-          # Package the _/ec2/ directory as a compressed tarball
-          ARCHIVE_B64=$(tar czf - -C _/ ec2/ | base64 -w 0)
+          # Bundle the build scripts and project license from the same checkout.
+          ARCHIVE_B64=$(tar --exclude=_/ec2/README.md -czf - _/ec2 LICENSE | base64 -w 0)
 
           # Build the user-data bootstrap script:
           #   1. Set env vars (including the base64 tarball of _/ec2/)
@@ -145,6 +152,7 @@ jobs:
             echo "GITHUB_REPO=\"${GITHUB_REPO_NAME}\""
             echo "PR_NUMBER=\"${PR_NUMBER}\""
             echo "AWS_DEFAULT_REGION=\"${AWS_DEFAULT_REGION}\""
+            echo "export BUILD_COMMIT=${BUILD_COMMIT} BUILD_ID=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT} FONT_SHA256=${FONT_SHA256}"
             echo 'export CHROMIUM_REVISION S3_BUCKET GITHUB_PAT GITHUB_REPO PR_NUMBER AWS_DEFAULT_REGION'
             echo ''
             if [ "${USE_SSH}" = "true" ] && [ -n "${SSH_PUBLIC_KEY:-}" ]; then
@@ -156,22 +164,22 @@ jobs:
             echo ''
             echo 'mkdir -p /opt/chromium-build'
             echo 'echo "$ARCHIVE_B64" | base64 -d | tar xzf - -C /opt/chromium-build/'
-            echo 'chmod +x /opt/chromium-build/ec2/*.sh'
+            echo 'chmod +x /opt/chromium-build/_/ec2/*.sh'
             echo ''
             if [ "${USE_SSH}" = "true" ]; then
               echo '# Install screen and run build in a named session'
               echo 'dnf install -y screen'
-              echo 'screen -dmS build /opt/chromium-build/ec2/build-chromium.sh'
+              echo 'screen -dmS build /opt/chromium-build/_/ec2/build-chromium.sh'
             else
-              echo 'exec /opt/chromium-build/ec2/build-chromium.sh'
+              echo 'exec /opt/chromium-build/_/ec2/build-chromium.sh'
             fi
           } | gzip -n > /tmp/userdata.sh.gz
 
           # EC2 applies the limit before base64 encoding.
           SIZE=$(wc -c < /tmp/userdata.sh.gz)
           echo "Compressed user-data size: ${SIZE} bytes"
-          if [ "$SIZE" -gt 16384 ]; then
-            echo "::error::Compressed user-data exceeds 16 KB limit (${SIZE} bytes)"
+          if [ "$SIZE" -ge 16384 ]; then
+            echo "::error::Compressed user-data must be under 16 KB (${SIZE} bytes)"
             exit 1
           fi
 
@@ -182,7 +190,7 @@ jobs:
         env:
           REVISION: ${{ steps.revision.outputs.revision }}
         run: |
-          # The arm64 libs script is self-contained — embed it directly
+          # Embed the license helper and arm64 libs script directly
           {
             echo '#!/bin/bash'
             echo 'set -euo pipefail'
@@ -190,6 +198,9 @@ jobs:
             echo "S3_BUCKET=\"${S3_BUCKET}\""
             echo "AWS_DEFAULT_REGION=\"${AWS_DEFAULT_REGION}\""
             echo 'export CHROMIUM_REVISION S3_BUCKET AWS_DEFAULT_REGION'
+            echo "export BUILD_ID=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            echo ''
+            cat _/ec2/licenses.sh
             echo ''
             # Embed the script (skip the shebang and set -euo lines already present)
             grep -v '^#!/bin/bash' _/ec2/build-arm64-libs.sh | grep -v '^set -euo pipefail'
@@ -249,14 +260,12 @@ jobs:
               '[.[] | select(.AZ as $az | $azs | index($az))] | .[].Id')
 
           if [ -z "$SUBNET_IDS" ]; then
-            echo "::warning::No subnet found for arm64 libs instance — arm64 al2023.tar.br will be missing"
-            echo "has_subnets=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_subnets=true" >> "$GITHUB_OUTPUT"
-            echo "subnet_ids<<EOF" >> "$GITHUB_OUTPUT"
-            echo "$SUBNET_IDS" >> "$GITHUB_OUTPUT"
-            echo "EOF" >> "$GITHUB_OUTPUT"
+            echo "::error::No subnet found for arm64 libs instance"
+            exit 1
           fi
+          echo "subnet_ids<<EOF" >> "$GITHUB_OUTPUT"
+          echo "$SUBNET_IDS" >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
 
       - name: Create security group (if needed)
         id: sg
@@ -310,7 +319,50 @@ jobs:
           echo "ami_id=${AMI_ID}" >> "$GITHUB_OUTPUT"
           echo "arm64 AMI: ${AMI_ID}"
 
+      - name: Launch arm64 libs instance
+        id: ec2_arm64
+        env:
+          REVISION: ${{ steps.revision.outputs.revision }}
+          USE_SPOT: ${{ steps.options.outputs.use_spot }}
+          SUBNET_IDS: ${{ steps.vpc_arm64.outputs.subnet_ids }}
+        run: |
+          MARKET_OPTS=()
+          if [ "${USE_SPOT}" = "true" ]; then
+            MARKET_OPTS=(--instance-market-options 'MarketType=spot,SpotOptions={SpotInstanceType=one-time,InstanceInterruptionBehavior=terminate}')
+          fi
+
+          INSTANCE_ID=""
+          while IFS= read -r SUBNET_ID; do
+            [ -z "$SUBNET_ID" ] && continue
+            echo "Trying arm64 subnet ${SUBNET_ID}..."
+            if INSTANCE_ID=$(aws ec2 run-instances \
+              --image-id "${{ steps.ami_arm64.outputs.ami_id }}" \
+              --instance-type "${ARM64_INSTANCE_TYPE}" \
+              --security-group-ids "${{ steps.sg.outputs.sg_id }}" \
+              --subnet-id "${SUBNET_ID}" \
+              --associate-public-ip-address \
+              --instance-initiated-shutdown-behavior terminate \
+              --user-data "file://${{ steps.userdata_arm64.outputs.userdata_file }}" \
+              --iam-instance-profile Name=chromium-build \
+              --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=chromium-arm64-libs},{Key=Revision,Value=${REVISION}},{Key=BuildAttempt,Value=${BUILD_ATTEMPT}},{Key=PR,Value=${{ github.event.pull_request.number }}}]" \
+              ${MARKET_OPTS[@]+"${MARKET_OPTS[@]}"} \
+              --query 'Instances[0].InstanceId' --output text 2>/tmp/ec2-arm64-error.txt); then
+              echo "Launched arm64 libs instance: ${INSTANCE_ID}"
+              break
+            else
+              echo "Failed: $(cat /tmp/ec2-arm64-error.txt)"
+              INSTANCE_ID=""
+            fi
+          done <<< "$SUBNET_IDS"
+
+          if [ -z "$INSTANCE_ID" ]; then
+            echo "::error::Failed to launch arm64 libs instance in all AZs"
+            exit 1
+          fi
+          echo "instance_id=${INSTANCE_ID}" >> "$GITHUB_OUTPUT"
+
       - name: Create S3 pending marker
+        id: pending
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REVISION: ${{ steps.revision.outputs.revision }}
@@ -322,10 +374,14 @@ jobs:
             "pr_number": ${PR_NUMBER},
             "started_at": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")",
             "deadline": "${DEADLINE}",
-            "repository": "${{ github.repository }}"
+            "repository": "${{ github.repository }}",
+            "build_attempt": "${BUILD_ATTEMPT}"
           }
           EOF
-          aws s3 cp /tmp/pending.json "s3://${S3_BUCKET}/${REVISION}/pending.json"
+          ETAG=$(aws s3api put-object --bucket "$S3_BUCKET" --key "${REVISION}/pending.json" \
+            --body /tmp/pending.json --metadata "build-attempt=${BUILD_ATTEMPT}" \
+            --query ETag --output text)
+          echo "etag=${ETAG}" >> "$GITHUB_OUTPUT"
 
       - name: Launch EC2 instance
         id: ec2
@@ -333,6 +389,7 @@ jobs:
           REVISION: ${{ steps.revision.outputs.revision }}
           USE_SPOT: ${{ steps.options.outputs.use_spot }}
           SUBNET_IDS: ${{ steps.vpc.outputs.subnet_ids }}
+          PENDING_ETAG: ${{ steps.pending.outputs.etag }}
         run: |
           MARKET_OPTS=()
           if [ "${USE_SPOT}" = "true" ]; then
@@ -355,7 +412,7 @@ jobs:
               --user-data "fileb://${{ steps.userdata.outputs.userdata_file }}" \
               --iam-instance-profile Name=chromium-build \
               --block-device-mappings '[{"DeviceName":"/dev/xvda","Ebs":{"VolumeSize":32,"VolumeType":"gp3","DeleteOnTermination":true}}]' \
-              --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=chromium-build},{Key=Revision,Value=${REVISION}},{Key=PR,Value=${{ github.event.pull_request.number }}}]" \
+              --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=chromium-build},{Key=Revision,Value=${REVISION}},{Key=BuildAttempt,Value=${BUILD_ATTEMPT}},{Key=PR,Value=${{ github.event.pull_request.number }}}]" \
               ${MARKET_OPTS[@]+"${MARKET_OPTS[@]}"} \
               --query 'Instances[0].InstanceId' --output text 2>/tmp/ec2-error.txt); then
               echo "Launched in ${SUBNET_ID}: ${INSTANCE_ID}"
@@ -382,55 +439,11 @@ jobs:
           # Update pending marker with instance ID and public IP
           PUBLIC_IP=$(aws ec2 describe-instances --instance-ids "${INSTANCE_ID}" \
             --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
-          PENDING=$(aws s3 cp "s3://${S3_BUCKET}/${REVISION}/pending.json" -)
-          echo "$PENDING" | jq \
-            --arg iid "$INSTANCE_ID" \
-            --arg ip "$PUBLIC_IP" \
-            '. + {instance_id: $iid, public_ip: $ip}' | \
-            aws s3 cp - "s3://${S3_BUCKET}/${REVISION}/pending.json"
-
-      - name: Launch arm64 libs instance
-        if: steps.vpc_arm64.outputs.has_subnets == 'true'
-        id: ec2_arm64
-        env:
-          REVISION: ${{ steps.revision.outputs.revision }}
-          USE_SPOT: ${{ steps.options.outputs.use_spot }}
-          SUBNET_IDS: ${{ steps.vpc_arm64.outputs.subnet_ids }}
-        run: |
-          MARKET_OPTS=()
-          if [ "${USE_SPOT}" = "true" ]; then
-            MARKET_OPTS=(--instance-market-options 'MarketType=spot,SpotOptions={SpotInstanceType=one-time,InstanceInterruptionBehavior=terminate}')
-          fi
-
-          INSTANCE_ID=""
-          while IFS= read -r SUBNET_ID; do
-            [ -z "$SUBNET_ID" ] && continue
-            echo "Trying arm64 subnet ${SUBNET_ID}..."
-            if INSTANCE_ID=$(aws ec2 run-instances \
-              --image-id "${{ steps.ami_arm64.outputs.ami_id }}" \
-              --instance-type "${ARM64_INSTANCE_TYPE}" \
-              --security-group-ids "${{ steps.sg.outputs.sg_id }}" \
-              --subnet-id "${SUBNET_ID}" \
-              --associate-public-ip-address \
-              --instance-initiated-shutdown-behavior terminate \
-              --user-data "file://${{ steps.userdata_arm64.outputs.userdata_file }}" \
-              --iam-instance-profile Name=chromium-build \
-              --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=chromium-arm64-libs},{Key=Revision,Value=${REVISION}},{Key=PR,Value=${{ github.event.pull_request.number }}}]" \
-              ${MARKET_OPTS[@]+"${MARKET_OPTS[@]}"} \
-              --query 'Instances[0].InstanceId' --output text 2>/tmp/ec2-arm64-error.txt); then
-              echo "Launched arm64 libs instance: ${INSTANCE_ID}"
-              break
-            else
-              echo "Failed: $(cat /tmp/ec2-arm64-error.txt)"
-              INSTANCE_ID=""
-            fi
-          done <<< "$SUBNET_IDS"
-
-          if [ -z "$INSTANCE_ID" ]; then
-            echo "::warning::Failed to launch arm64 libs instance — arm64 al2023.tar.br will be missing"
-          else
-            echo "instance_id=${INSTANCE_ID}" >> "$GITHUB_OUTPUT"
-          fi
+          jq --arg iid "$INSTANCE_ID" --arg ip "$PUBLIC_IP" \
+            '. + {instance_id: $iid, public_ip: $ip}' /tmp/pending.json > /tmp/pending-updated.json
+          aws s3api put-object --bucket "$S3_BUCKET" --key "${REVISION}/pending.json" \
+            --body /tmp/pending-updated.json --metadata "build-attempt=${BUILD_ATTEMPT}" \
+            --if-match "$PENDING_ETAG" >/dev/null
 
       - name: Comment on PR
         env:
@@ -480,13 +493,18 @@ jobs:
           fi
           # Also terminate by tag as fallback
           STALE_IDS=$(aws ec2 describe-instances \
-            --filters "Name=tag:Name,Values=chromium-build,chromium-arm64-libs" "Name=instance-state-name,Values=running,pending" \
+            --filters "Name=tag:Name,Values=chromium-build,chromium-arm64-libs" \
+                      "Name=tag:BuildAttempt,Values=${BUILD_ATTEMPT}" "Name=instance-state-name,Values=running,pending" \
             --query 'Reservations[].Instances[].InstanceId' --output text 2>/dev/null || true)
           if [ -n "$STALE_IDS" ]; then
             aws ec2 terminate-instances --instance-ids $STALE_IDS || true
           fi
-          # Clean up orphaned pending.json
-          aws s3 rm "s3://${S3_BUCKET}/${REVISION}/pending.json" || true
+          # Check ownership and guard against replacement between the read and deletion.
+          if [ -n "$REVISION" ] && ETAG=$(aws s3api head-object --bucket "$S3_BUCKET" \
+            --key "${REVISION}/pending.json" --output json 2>/dev/null | \
+            jq -er --arg attempt "$BUILD_ATTEMPT" 'select(.Metadata["build-attempt"] == $attempt) | .ETag'); then
+            aws s3api delete-object --bucket "$S3_BUCKET" --key "${REVISION}/pending.json" --if-match "$ETAG" || true
+          fi
 
       - name: Mark launch failure
         if: failure()

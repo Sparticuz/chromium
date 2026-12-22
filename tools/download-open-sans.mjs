@@ -1,12 +1,17 @@
 import { exec } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
+const ref = await readFile(
+  new URL("../_/ec2/open-sans-ref.txt", import.meta.url),
+  "utf8",
+);
+const source = `https://raw.githubusercontent.com/googlefonts/opensans/${ref.trim()}/fonts/ttf`;
 const FONT_URL = [
-  "https://raw.githubusercontent.com/googlefonts/opensans/main/fonts/ttf/OpenSans-Bold.ttf",
-  "https://raw.githubusercontent.com/googlefonts/opensans/main/fonts/ttf/OpenSans-Italic.ttf",
-  "https://raw.githubusercontent.com/googlefonts/opensans/main/fonts/ttf/OpenSans-Regular.ttf",
+  `${source}/OpenSans-Bold.ttf`,
+  `${source}/OpenSans-Italic.ttf`,
+  `${source}/OpenSans-Regular.ttf`,
 ];
 const FONTS_DIR = join("fonts", "fonts", "Open_Sans");
 

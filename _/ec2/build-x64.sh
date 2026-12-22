@@ -3,7 +3,7 @@
 # Compiles, strips, compresses, and uploads x64 headless_shell + libs.
 #
 # Expects from orchestrator/setup: CHROMIUM_REVISION, CHROME_VERSION, S3_BUCKET,
-#   SCRIPT_DIR, notify_failure, ERR trap, PATH with depot_tools, cwd=/srv/source/chromium/src
+#   SCRIPT_DIR, PATH with depot_tools, cwd=/srv/source/chromium/src
 
 echo "=== Build x64 ==="
 report_progress "build-x64:compile" "Compiling x64 headless_shell (autoninja)"
@@ -33,6 +33,9 @@ tar --directory /usr/lib64 --create --file /srv/lib/al2023.tar \
   -C /srv/lib libexpat.so.1
 brotli --best --force /srv/lib/al2023.tar
 
+al2023_licenses > "$LICENSE_DIR/licenses/x64/LICENSE.al2023"
+stage_chromium_licenses x64
+
 # Upload x64 artifacts to S3
 echo "Uploading x64 artifacts..."
 report_progress "build-x64:upload" "Uploading x64 artifacts to S3"
@@ -44,20 +47,15 @@ aws s3 cp /srv/lib/al2023.tar.br \
   "s3://${S3_BUCKET}/${CHROMIUM_REVISION}/x64/al2023.tar.br"
 
 # Compute artifact checksums for manifest
-artifact_entry() {
-  local FILE="$1"
-  local SIZE SHA
-  SIZE=$(stat -c%s "$FILE")
-  SHA=$(sha256sum "$FILE" | cut -d' ' -f1)
-  jq -n --arg size "$SIZE" --arg sha "$SHA" '{size: ($size | tonumber), sha256: $sha}'
-}
-
+chromium_entry=$(artifact_entry "/srv/build/chromium/chromium-${CHROME_VERSION}.br")
+swiftshader_entry=$(artifact_entry /srv/build/chromium/swiftshader.tar.br)
+al2023_entry=$(artifact_entry /srv/lib/al2023.tar.br)
 jq -n \
-  --argjson chromium "$(artifact_entry "/srv/build/chromium/chromium-${CHROME_VERSION}.br")" \
-  --argjson swiftshader "$(artifact_entry /srv/build/chromium/swiftshader.tar.br)" \
-  --argjson al2023 "$(artifact_entry /srv/lib/al2023.tar.br)" \
+  --argjson chromium "$chromium_entry" \
+  --argjson swiftshader "$swiftshader_entry" \
+  --argjson al2023 "$al2023_entry" \
   '{"chromium.br": $chromium, "swiftshader.tar.br": $swiftshader, "al2023.tar.br": $al2023}' \
-  > /tmp/manifest-x64.json
+  > "$LICENSE_DIR/manifest-x64.json"
 
 # Clean up x64 build artifacts to avoid filename collisions with arm64
 rm -f /srv/build/chromium/chromium-"${CHROME_VERSION}" \
