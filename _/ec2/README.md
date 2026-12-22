@@ -47,7 +47,7 @@ aws s3 cp s3://BUCKET/REVISION/build.json - | jq .
 
 | File                  | Purpose                                                                                       |
 | --------------------- | --------------------------------------------------------------------------------------------- |
-| `build-chromium.sh`   | Orchestrator: self-destruct, logging, validation, ERR trap, sources sub-scripts               |
+| `build-chromium.sh`   | Orchestrator: self-destruct, logging, validation, failure reporting, sources sub-scripts      |
 | `setup.sh`            | NVMe mount, swap, sysctl, dnf install, depot_tools, gclient sync, patches                     |
 | `build-x64.sh`        | gn gen, autoninja, strip, brotli, AL2023 libs, S3 upload for x64                              |
 | `build-arm64.sh`      | sysroot, gn gen, autoninja, llvm-strip, brotli, S3 upload for arm64                           |
@@ -242,15 +242,25 @@ port 22 is opened for SSH access (key-only auth via `SSH_PUBLIC_KEY` secret).
 
 ## Local Testing
 
-To test the build script on an EC2 instance:
+To run the build directly, use the reviewed repository checkout (including
+the root `LICENSE`) as root on the main AL2023 EC2 instance with the build IAM
+profile. First build and upload `fonts.tar.br` from the same checkout with
+`npm run build:fonts` (requires Node.js and Brotli; create `bin/` first),
+retaining its local SHA-256. Upload it to `s3://$S3_BUCKET/$CHROMIUM_REVISION/fonts.tar.br`.
+Run `bash _/ec2/build-arm64-libs.sh` on native arm64 AL2023 with the same
+`CHROMIUM_REVISION`, `BUILD_ID`, `S3_BUCKET` and `AWS_DEFAULT_REGION`. Its S3
+handoff must be available before the main instance finalizes the build.
 
 ```bash
 export CHROMIUM_REVISION=1596535
 export S3_BUCKET=your-bucket
 export GITHUB_PAT=ghp_xxx
 export GITHUB_REPO=owner/repo
+export BUILD_COMMIT="$(git rev-parse HEAD)"
+export BUILD_ID=123456-1  # Use a fresh numeric run-attempt identifier.
+export FONT_SHA256='sha256-from-fonts-producer'
 export PR_NUMBER=123
 export AWS_DEFAULT_REGION=us-east-1
 
-bash build-chromium.sh
+bash _/ec2/build-chromium.sh
 ```

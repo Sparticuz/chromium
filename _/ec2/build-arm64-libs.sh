@@ -1,15 +1,20 @@
 #!/bin/bash
-# build-arm64-libs.sh — Standalone script for arm64 AL2023 system library packaging.
+# build-arm64-libs.sh — Packages AL2023 libraries on native arm64.
 # Runs on a small arm64 AL2023 EC2 instance launched by build-chromium.yml.
 # Packages the same NSS/NSPR/expat libs as build-x64.sh for arm64 Lambda.
 #
 # Required environment variables (set by user-data wrapper):
 #   CHROMIUM_REVISION   — Chromium revision number
+#   BUILD_ID            — build attempt shared with the main instance
 #   S3_BUCKET           — S3 bucket for artifact upload
 #   AWS_DEFAULT_REGION  — AWS region
 
 set -euo pipefail
 export HOME="${HOME:-/root}"
+# User data prepends the helpers; direct invocation loads them from the checkout.
+if ! declare -F al2023_licenses >/dev/null; then
+  source "$(dirname "${BASH_SOURCE[0]}")/licenses.sh"
+fi
 
 LOG="/var/log/arm64-libs.log"
 exec > >(tee -a "$LOG") 2>&1
@@ -42,32 +47,20 @@ tar --directory /usr/lib64 --create --file /srv/lib/al2023.tar \
 
 brotli --best --force /srv/lib/al2023.tar
 
+al2023_licenses > /srv/lib/LICENSE.al2023
+
 # Upload to S3
 echo "Uploading arm64 al2023.tar.br to S3..."
 aws s3 cp /srv/lib/al2023.tar.br \
   "s3://${S3_BUCKET}/${CHROMIUM_REVISION}/arm64/al2023.tar.br"
 
-# Update manifest.json with arm64 al2023 checksum
-MANIFEST_S3="s3://${S3_BUCKET}/${CHROMIUM_REVISION}/manifest.json"
-MANIFEST_TMP="/tmp/manifest.json"
-aws s3 cp "$MANIFEST_S3" "$MANIFEST_TMP" 2>/dev/null || echo '{}' > "$MANIFEST_TMP"
-
-AL2023_PATH="/srv/lib/al2023.tar.br"
-AL2023_SIZE=$(stat -c%s "$AL2023_PATH")
-AL2023_SHA=$(sha256sum "$AL2023_PATH" | cut -d' ' -f1)
-
-jq --arg size "$AL2023_SIZE" --arg sha "$AL2023_SHA" \
-  '(.arm64 //= {}) | (.arm64.binaries //= {}) | .arm64.binaries["al2023.tar.br"] = {size: ($size | tonumber), sha256: $sha}' \
-  "$MANIFEST_TMP" > "${MANIFEST_TMP}.tmp" && mv "${MANIFEST_TMP}.tmp" "$MANIFEST_TMP" && aws s3 cp "$MANIFEST_TMP" "$MANIFEST_S3"
-
-# Upload a small completion marker for debugging
-cat <<EOF | aws s3 cp - "s3://${S3_BUCKET}/${CHROMIUM_REVISION}/arm64-libs-complete.json"
-{
-  "revision": "${CHROMIUM_REVISION}",
-  "completed_at": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")",
-  "status": "success"
-}
-EOF
+# Keep the producer handoff separate; only the main instance writes manifest.json.
+al2023_entry=$(artifact_entry /srv/lib/al2023.tar.br)
+license_sha=$(sha256sum /srv/lib/LICENSE.al2023 | cut -d' ' -f1)
+jq -n --argjson artifact "$al2023_entry" --arg sha "$license_sha" \
+  --rawfile text /srv/lib/LICENSE.al2023 \
+  '{artifact: $artifact, license: {text: $text, sha256: $sha}}' |
+  aws s3 cp - "s3://${S3_BUCKET}/${CHROMIUM_REVISION}/arm64-libs/${BUILD_ID}.json"
 
 echo "=== arm64 libs complete at $(date -u) ==="
 

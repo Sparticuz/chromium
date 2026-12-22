@@ -14,6 +14,7 @@ permissions:
 jobs:
   prepare:
     name: Bump version and tag
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
 
     steps:
@@ -28,9 +29,10 @@ jobs:
           token: ${{ secrets.AUTOMATION_TOKEN }}
 
       - name: Validate version format
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
-          VERSION="${{ inputs.version }}"
-          if ! echo "$VERSION" | grep -qP '^\d+\.\d+\.\d+$'; then
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Invalid version format: ${VERSION}"
             exit 1
           fi
@@ -41,6 +43,14 @@ jobs:
             echo "Tag v${{ inputs.version }} already exists!"
             exit 1
           fi
+
+      - name: Verify release artifacts before tagging
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: us-east-1
+          S3_BUCKET: ${{ secrets.CHROMIUM_BUILD_S3_BUCKET }}
+        run: node tools/verify-release-artifacts.mjs
 
       - name: Bump version in package.json
         run: npm version "${{ inputs.version }}" --no-git-tag-version

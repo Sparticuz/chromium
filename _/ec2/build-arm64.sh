@@ -3,7 +3,7 @@
 # Cross-compiles, strips, compresses, and uploads arm64 headless_shell.
 #
 # Expects from orchestrator/setup: CHROMIUM_REVISION, CHROME_VERSION, S3_BUCKET,
-#   SCRIPT_DIR, notify_failure, ERR trap, PATH with depot_tools, cwd=/srv/source/chromium/src
+#   SCRIPT_DIR, PATH with depot_tools, cwd=/srv/source/chromium/src
 
 echo "=== Build arm64 (cross-compile) ==="
 report_progress "build-arm64:compile" "Cross-compiling arm64 headless_shell"
@@ -26,6 +26,8 @@ brotli --best --force /srv/build/chromium/"chromium-${CHROME_VERSION}"
 bash "$SCRIPT_DIR/package-swiftshader.sh" out/Headless/arm64 /srv/build/chromium/swiftshader.tar
 brotli --best --force /srv/build/chromium/swiftshader.tar
 
+stage_chromium_licenses arm64
+
 # Upload arm64 artifacts to S3
 echo "Uploading arm64 artifacts..."
 report_progress "build-arm64:upload" "Uploading arm64 artifacts to S3"
@@ -35,19 +37,13 @@ aws s3 cp /srv/build/chromium/swiftshader.tar.br \
   "s3://${S3_BUCKET}/${CHROMIUM_REVISION}/arm64/swiftshader.tar.br"
 
 # Compute artifact checksums for manifest
-artifact_entry() {
-  local FILE="$1"
-  local SIZE SHA
-  SIZE=$(stat -c%s "$FILE")
-  SHA=$(sha256sum "$FILE" | cut -d' ' -f1)
-  jq -n --arg size "$SIZE" --arg sha "$SHA" '{size: ($size | tonumber), sha256: $sha}'
-}
-
+chromium_entry=$(artifact_entry "/srv/build/chromium/chromium-${CHROME_VERSION}.br")
+swiftshader_entry=$(artifact_entry /srv/build/chromium/swiftshader.tar.br)
 jq -n \
-  --argjson chromium "$(artifact_entry "/srv/build/chromium/chromium-${CHROME_VERSION}.br")" \
-  --argjson swiftshader "$(artifact_entry /srv/build/chromium/swiftshader.tar.br)" \
+  --argjson chromium "$chromium_entry" \
+  --argjson swiftshader "$swiftshader_entry" \
   '{"chromium.br": $chromium, "swiftshader.tar.br": $swiftshader}' \
-  > /tmp/manifest-arm64.json
+  > "$LICENSE_DIR/manifest-arm64.json"
 
 # NOTE: arm64 AL2023 libs are built separately on a native ARM instance
 

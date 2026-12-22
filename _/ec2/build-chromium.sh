@@ -8,6 +8,9 @@
 #   S3_BUCKET          — S3 bucket for artifact upload
 #   GITHUB_PAT         — GitHub PAT for repository_dispatch
 #   GITHUB_REPO        — GitHub repo (e.g., owner/repo)
+#   BUILD_COMMIT       — reviewed build scripts commit
+#   BUILD_ID           — build attempt shared with the ARM AL2023 producer
+#   FONT_SHA256        — checksum from the fonts producer
 #   PR_NUMBER          — PR number to notify
 #   AWS_DEFAULT_REGION — AWS region (e.g., us-east-1)
 
@@ -34,13 +37,15 @@ echo "S3 Bucket: ${S3_BUCKET-}"
 echo "PR: ${PR_NUMBER-}"
 
 # Validate required environment variables
-for VAR in CHROMIUM_REVISION S3_BUCKET GITHUB_PAT GITHUB_REPO PR_NUMBER AWS_DEFAULT_REGION; do
+for VAR in CHROMIUM_REVISION S3_BUCKET GITHUB_PAT GITHUB_REPO BUILD_COMMIT BUILD_ID FONT_SHA256 PR_NUMBER AWS_DEFAULT_REGION; do
   if [[ -z "${!VAR-}" ]]; then
     echo "FATAL: Required environment variable ${VAR} is empty or unset"
     exit 1
   fi
 done
 [[ "${PR_NUMBER}" =~ ^[0-9]+$ ]] || { echo "FATAL: PR_NUMBER must be a number, got: ${PR_NUMBER}"; exit 1; }
+[[ "$BUILD_COMMIT" =~ ^[0-9a-f]{40}$ && "$BUILD_ID" =~ ^[0-9]+-[0-9]+$ && "$FONT_SHA256" =~ ^[0-9a-f]{64}$ ]] ||
+  { echo "FATAL: Invalid BUILD_COMMIT, BUILD_ID or FONT_SHA256"; exit 1; }
 
 # Helper: append a progress event to build.json on S3.
 # First call creates the file with top-level metadata; subsequent calls append.
@@ -84,6 +89,8 @@ report_progress() {
 
 # Helper: notify GitHub of failure and exit
 notify_failure() {
+  trap - EXIT
+  set +e
   local MESSAGE="${1:-Build failed}"
   # Escape for JSON: backslashes, double quotes, tabs
   MESSAGE=$(printf '%s' "$MESSAGE" | sed 's/\\/\\\\/g; s/"/\\"/g; s/\t/\\t/g' | tr '\n' ' ')
@@ -149,11 +156,31 @@ notify_failure() {
   exit 1
 }
 
-# Trap any unexpected failure
-trap 'notify_failure "Unexpected error on line $LINENO"' ERR
+# Report once in the main shell, including failures inside sourced functions.
+trap 'status=$?; if (( status != 0 )); then notify_failure "Unexpected build failure (exit $status)"; fi' EXIT
+
+stage_chromium_licenses() {
+  local dest="$LICENSE_DIR/licenses/$1" binary="chromium-${CHROME_VERSION}" checksum
+  cp "out/Headless/$1/LICENSE.headless_shell" "$dest/"
+  cp third_party/angle/LICENSE "$dest/LICENSE.ANGLE"
+  cp third_party/swiftshader/LICENSE.txt "$dest/LICENSE.SwiftShader"
+  cp third_party/vulkan-loader/src/LICENSE.txt "$dest/LICENSE.Vulkan-Loader"
+  checksum=$(sha256sum "/srv/build/chromium/$binary")
+  stripped_sha256[$1]=${checksum%% *}
+  {
+    printf 'Chromium %s (revision %s, commit %s)\n' "$CHROME_VERSION" "$CHROMIUM_REVISION" "$GIT_SHA"
+    printf 'Build: https://github.com/%s/commit/%s\n' "$GITHUB_REPO" "$BUILD_COMMIT"
+    printf '%s  %s\n' "${stripped_sha256[$1]}" "$binary"
+  } > "$dest/BUILD.txt"
+}
 
 # === Run build phases ===
+declare -A stripped_sha256
+LICENSE_DIR=$(mktemp -d)
+mkdir -p "$LICENSE_DIR"/licenses/{x64,arm64}
+cp "$SCRIPT_DIR/../../LICENSE" "$LICENSE_DIR/licenses/"
 source "$SCRIPT_DIR/setup.sh"
+source "$SCRIPT_DIR/licenses.sh"
 source "$SCRIPT_DIR/build-x64.sh"
 source "$SCRIPT_DIR/build-arm64.sh"
 source "$SCRIPT_DIR/teardown.sh"

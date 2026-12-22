@@ -2,7 +2,7 @@
 # setup.sh — Sourced by build-chromium.sh
 # Prepares the EC2 instance: NVMe, swap, packages, depot_tools, Chromium source, patches.
 #
-# Expects from orchestrator: CHROMIUM_REVISION, SCRIPT_DIR, notify_failure, ERR trap
+# Expects from orchestrator: CHROMIUM_REVISION, SCRIPT_DIR, notify_failure
 
 echo "=== Setup: Mount NVMe ==="
 report_progress "setup" "Mounting NVMe and creating swap"
